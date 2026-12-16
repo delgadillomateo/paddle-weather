@@ -684,6 +684,9 @@ function render() {
     $('#verdict').innerHTML = '<span class="flagdot" style="background:#fff"></span>' + (loading ? 'Loading' : 'No data');
     $('#why').textContent = loading ? 'Checking wind, waves and tide…' : 'Could not reach the weather service. Pull to refresh or try again in a minute.';
     $('#reasons').innerHTML = d && d.errs && d.errs.length ? `<div class="err">${d.errs.map(esc).join('<br>')}</div>` : '';
+    for (const id of ['#now', '#nextcard', '#days', '#strip', '#detail', '#mote', '#nws']) $(id).innerHTML = '';
+    $('#nextline').hidden = true; $('#chart').innerHTML = ''; $('#scene').innerHTML = sceneSVG({ wind: 0, wave: 0.3 }, 0, s);
+    $('#nextcard').innerHTML = `<div class="mute">${loading ? 'Finding your next window…' : 'No forecast loaded.'}</div>`;
     return;
   }
   const h = M.nowH, lv = h.lv;
@@ -878,6 +881,7 @@ function renderCams(s) {
 /* ---------- interactions ---------- */
 async function refresh(force) {
   const s = spot();
+  if (!store[s.id] && !LS.get('pc.cache.' + s.id, null)) loading = true;
   render();
   try { await load(s, force); } catch (e) { console.error(e); loading = false; }
   if (s.id === active) render();
