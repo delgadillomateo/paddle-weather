@@ -461,10 +461,28 @@ function parseSRF(text, zone) {
 }
 async function loadNWS(s) {
   if (s.lat < 17 || s.lat > 72 || s.lon < -180 || s.lon > -60) return null;
-  const pt = await getJSON(`https://api.weather.gov/points/${s.lat.toFixed(4)},${s.lon.toFixed(4)}`);
-  const zone = (pt.properties.forecastZone || '').split('/').pop(), office = pt.properties.gridId;
+  // beach coordinates often fall in a marine zone; step inland to find the coastal land zone
+  const MARINE = /^(AM|AN|GM|PZ|PK|PH|PM|PS|LE|LM|LH|LO|LS|SL)Z/;
+  let pt = null, zone = '', office = '', land = { lat: s.lat, lon: s.lon }, marinePts = [];
+  for (const d of [0, 1, 2.5, 5]) {
+    const q = d ? seaward(s, -d) : { lat: s.lat, lon: s.lon };
+    let j; try { j = await getJSON(`https://api.weather.gov/points/${q.lat.toFixed(4)},${q.lon.toFixed(4)}`); } catch { continue; }
+    const z = (j.properties.forecastZone || '').split('/').pop();
+    pt = j; zone = z; office = j.properties.gridId; land = q;
+    if (!MARINE.test(z)) break;
+    marinePts.push(q);
+  }
+  if (!pt) throw new Error('no NWS point');
+  const alertFor = q => getJSON(`https://api.weather.gov/alerts/active?point=${q.lat.toFixed(4)},${q.lon.toFixed(4)}`);
+  const allAlerts = async () => {
+    const lists = await Promise.allSettled([alertFor(land), ...marinePts.slice(0, 1).map(alertFor)]);
+    const seen = new Set(), out = [];
+    for (const r of lists) if (r.status === 'fulfilled') for (const f of r.value.features) if (!seen.has(f.properties.id)) { seen.add(f.properties.id); out.push(f.properties); }
+    if (lists.every(r => r.status === 'rejected')) throw new Error('alerts unavailable');
+    return { features: out.map(p => ({ properties: p })) };
+  };
   const [al, srf] = await Promise.allSettled([
-    getJSON(`https://api.weather.gov/alerts/active?point=${s.lat.toFixed(4)},${s.lon.toFixed(4)}`),
+    allAlerts(),
     (async () => {
       const l = await getJSON(`https://api.weather.gov/products/types/SRF/locations/${office}`);
       const g = l['@graph'] && l['@graph'][0]; if (!g) return null;
